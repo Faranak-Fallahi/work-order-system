@@ -20,7 +20,7 @@ class ApprovalLogSerializer(serializers.ModelSerializer):
 class WorkOrderSerializer(serializers.ModelSerializer):
     workshop_name = serializers.CharField(source='workshop.name', read_only=True)
     parent_title = serializers.CharField(source='parent.title', read_only=True)
-    approval_logs = ApprovalLogSerializer(many=True, read_only=True)
+    approval_logs = ApprovalLogSerializer(source='approvals', many=True, read_only=True)
 
     class Meta:
         model = WorkOrder
