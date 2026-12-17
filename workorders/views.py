@@ -1,106 +1,105 @@
-from .models import Workshop, WorkOrder, ApprovalLog
-from .serializers import WorkshopSerializer, WorkOrderSerializer, ApprovalLogSerializer
-from django.db import transaction
-from rest_framework import viewsets, permissions, status
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from django.db import transaction, IntegrityError
+from .models import Workshop, WorkOrder, ApprovalLog
+from .serializers import WorkshopSerializer, WorkOrderSerializer, ApprovalLogSerializer
 
 
 class WorkshopViewSet(viewsets.ModelViewSet):
     queryset = Workshop.objects.all()
     serializer_class = WorkshopSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticatedOrReadOnly]
 
 
 class WorkOrderViewSet(viewsets.ModelViewSet):
-    queryset = WorkOrder.objects.all().select_related('workshop', 'parent')
+    queryset = WorkOrder.objects.select_related('workshop', 'parent').prefetch_related('approvals__user').all()
     serializer_class = WorkOrderSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticatedOrReadOnly]
 
     @action(detail=True, methods=['post'], url_path='approve-production')
     def approve_production(self, request, pk=None):
-
-        work_order = self.get_object()
-
-        if work_order.status != WorkOrder.StatusChoices.READY_FOR_PRODUCTION:
-            return Response(
-                {
-                    "detail": f"امکان تأیید تولید وجود ندارد. وضعیت فعلی: '{work_order.get_status_display()}' است و باید در وضعیت 'آماده تأیید تولید' باشد."
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        if work_order.parent and work_order.parent.status != WorkOrder.StatusChoices.COMPLETED:
-            return Response(
-                {"detail": "دستورکار والد هنوز به طور کامل تکمیل نشده است."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-            
-        if work_order.approvals.filter(stage=ApprovalLog.StageChoices.PRODUCTION).exists():
-            return Response(
-                {"detail": "تأیید مرحله تولید برای این دستورکار قبلاً ثبت شده است."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-
-        comment = request.data.get('comment', '')
-
         with transaction.atomic():
-            work_order.status = WorkOrder.StatusChoices.PRODUCTION_APPROVED
+            work_order = WorkOrder.objects.select_for_update().filter(pk=pk).first()
+            if not work_order:
+                return Response({'detail': 'دستورکار یافت نشد.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if work_order.parent and work_order.parent.status != WorkOrder.Status.COMPLETED:
+                return Response(
+                    {'detail': 'دستورکار والد هنوز تکمیل نشده است.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if work_order.status != WorkOrder.Status.READY_FOR_PRODUCTION:
+                return Response(
+                    {'detail': f'دستورکار در وضعیت مجاز برای تأیید تولید نیست. وضعیت فعلی: {work_order.status}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if ApprovalLog.objects.filter(work_order=work_order, stage=ApprovalLog.Stage.PRODUCTION).exists():
+                return Response(
+                    {'detail': 'تأییدیه مرحله تولید قبلاً برای این دستورکار ثبت شده است.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            try:
+                ApprovalLog.objects.create(
+                    work_order=work_order,
+                    user=request.user,
+                    stage=ApprovalLog.Stage.PRODUCTION
+                )
+            except IntegrityError:
+                return Response({'detail': 'تأییدیه تولید قبلاً ثبت شده است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            work_order.status = WorkOrder.Status.PRODUCTION_APPROVED
             work_order.save(update_fields=['status', 'updated_at'])
 
-            ApprovalLog.objects.create(
-                work_order=work_order,
-                user=request.user,
-                stage=ApprovalLog.StageChoices.PRODUCTION,
-                comment=comment
-            )
-
-        serializer = self.get_serializer(work_order)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(WorkOrderSerializer(work_order).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['post'], url_path='approve-qc')
     def approve_qc(self, request, pk=None):
-        work_order = self.get_object()
-
-        if work_order.status != WorkOrder.StatusChoices.PRODUCTION_APPROVED:
-            return Response(
-                {
-                    "detail": f"امکان تأیید کنترل کیفیت وجود ندارد. وضعیت فعلی: '{work_order.get_status_display()}' است و ابتدا باید توسط تولید تأیید شود."
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-            
-        if work_order.approvals.filter(stage=ApprovalLog.StageChoices.QUALITY_CONTROL).exists():
-            return Response(
-                {"detail": "تأیید کنترل کیفیت برای این دستورکار قبلاً ثبت شده است."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-
-        comment = request.data.get('comment', '')
-
         with transaction.atomic():
-            work_order.status = WorkOrder.StatusChoices.COMPLETED
+            work_order = WorkOrder.objects.select_for_update().filter(pk=pk).first()
+            if not work_order:
+                return Response({'detail': 'دستورکار یافت نشد.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if work_order.status != WorkOrder.Status.PRODUCTION_APPROVED:
+                return Response(
+                    {'detail': 'قبل از تأیید کنترل کیفیت، تأیید واحد تولید الزامی است.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if ApprovalLog.objects.filter(work_order=work_order, stage=ApprovalLog.Stage.QC).exists():
+                return Response(
+                    {'detail': 'تأییدیه کنترل کیفیت قبلاً برای این دستورکار ثبت شده است.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            try:
+                ApprovalLog.objects.create(
+                    work_order=work_order,
+                    user=request.user,
+                    stage=ApprovalLog.Stage.QC
+                )
+            except IntegrityError:
+                return Response({'detail': 'تأییدیه کنترل کیفیت قبلاً ثبت شده است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            work_order.status = WorkOrder.Status.COMPLETED
             work_order.save(update_fields=['status', 'updated_at'])
 
-            ApprovalLog.objects.create(
-                work_order=work_order,
-                user=request.user,
-                stage=ApprovalLog.StageChoices.QUALITY_CONTROL,
-                comment=comment
+            children = WorkOrder.objects.select_for_update().filter(
+                parent=work_order,
+                status=WorkOrder.Status.WAITING_FOR_PREDECESSOR
             )
+            for child in children:
+                child.status = WorkOrder.Status.READY_FOR_PRODUCTION
+                child.save(update_fields=['status', 'updated_at'])
 
-            work_order.children.filter(
-                status=WorkOrder.StatusChoices.WAITING_FOR_PREDECESSOR
-            ).update(
-                status=WorkOrder.StatusChoices.READY_FOR_PRODUCTION
-            )
-
-        serializer = self.get_serializer(work_order)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(WorkOrderSerializer(work_order).data, status=status.HTTP_200_OK)
 
 
 class ApprovalLogViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = ApprovalLog.objects.all().select_related('work_order', 'user')
+    queryset = ApprovalLog.objects.select_related('work_order', 'user').all()
     serializer_class = ApprovalLogSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticatedOrReadOnly]
