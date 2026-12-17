@@ -1,0 +1,26 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environments
+venv/
+env/
+.venv/
+
+# Environment variables
+.env
+.env.local
+
+# Database 
+*.sqlite3
+postgres_data/
+
+# IDEs
+.vscode/
+.idea/
+
+# Static and media
+media/
+staticfiles/
