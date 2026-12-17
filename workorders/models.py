@@ -1,5 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+
+
 
 class Workshop(models.Model):
     name = models.CharField(max_length=255, unique=True, verbose_name="نام کارگاه")
@@ -53,6 +56,25 @@ class WorkOrder(models.Model):
     class Meta:
         verbose_name = "دستورکار"
         verbose_name_plural = "دستورکارها"
+
+    def clean(self):
+        super().clean()
+
+        if self.parent and self.parent == self:
+            raise ValidationError({'parent': "یک دستورکار نمی‌تواند والد خودش باشد."})
+
+        if self.parent and self.pk:
+            current = self.parent
+            while current is not None:
+                if current == self:
+                    raise ValidationError({'parent': "ایجاد حلقه در سلسله‌مراتب دستورکارها مجاز نیست."})
+                current = current.parent
+
+        if self.parent and self.parent.status != self.StatusChoices.COMPLETED:
+            if self.status != self.StatusChoices.WAITING_FOR_PREDECESSOR:
+                raise ValidationError({
+                    'status': "تا زمانی که دستورکار والد به طور کامل تکمیل نشود، این دستورکار باید در وضعیت «در انتظار تکمیل دستورکار قبلی» بماند."
+                })
 
 
 
