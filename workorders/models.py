@@ -1,4 +1,5 @@
 from django.db import models
+from django.contrib.auth.models import User
 
 class Workshop(models.Model):
     name = models.CharField(max_length=255, unique=True, verbose_name="نام کارگاه")
@@ -52,3 +53,47 @@ class WorkOrder(models.Model):
     class Meta:
         verbose_name = "دستورکار"
         verbose_name_plural = "دستورکارها"
+
+
+
+
+class ApprovalLog(models.Model):
+    class StageChoices(models.TextChoices):
+        PRODUCTION = 'PRODUCTION', 'تأیید تولید'
+        QUALITY_CONTROL = 'QUALITY_CONTROL', 'تأیید کنترل کیفیت'
+
+    work_order = models.ForeignKey(
+        WorkOrder, 
+        on_delete=models.CASCADE, 
+        related_name='approvals', 
+        verbose_name="دستورکار"
+    )
+    
+    user = models.ForeignKey(
+        User, 
+        on_delete=models.PROTECT, 
+        related_name='approvals', 
+        verbose_name="کاربر تأییدکننده"
+    )
+    
+
+    stage = models.CharField(
+        max_length=30, 
+        choices=StageChoices.choices, 
+        verbose_name="مرحله تأیید"
+    )
+    
+
+    comment = models.TextField(blank=True, null=True, verbose_name="توضیحات")
+    
+
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان ثبت تأیید")
+
+    def __str__(self):
+        return f"{self.get_stage_display()} - {self.work_order.title} توسط {self.user.username}"
+
+    class Meta:
+        verbose_name = "تاریخچه تأیید"
+        verbose_name_plural = "تاریخچه تأییدها"
+        unique_together = ('work_order', 'stage')
+        ordering = ['-created_at']
