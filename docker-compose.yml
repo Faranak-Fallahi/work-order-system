@@ -12,5 +12,24 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  web:
+    build: .
+    container_name: workorder_web
+    restart: always
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=${DB_NAME:-workorder_db}
+      - DB_USER=${DB_USER:-workorder_user}
+      - DB_PASSWORD=${DB_PASSWORD:-workorder_pass}
+      - DEBUG=True
+    depends_on:
+      - db
+
 volumes:
   postgres_data:
