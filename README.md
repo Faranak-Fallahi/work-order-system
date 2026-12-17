@@ -81,12 +81,12 @@ python manage.py runserver
 
 پایه‌آدرس سرویس‌ها: http://127.0.0.1:8000/api/
 
-- دریافت لیست دستورکارها: GET /api/workorders/
-- ثبت دستورکار جدید: POST /api/workorders/
-- مشاهده جزئیات یک دستورکار و تاریخچه تأییدها: GET /api/workorders/{id}/
-- ویرایش دستورکار: PUT/PATCH /api/workorders/{id}/
-- ثبت تأییدیه واحد تولید: POST /api/workorders/{id}/approve-production/
-- ثبت تأییدیه واحد کنترل کیفیت: POST /api/workorders/{id}/approve-qc/
+- دریافت لیست دستورکارها: GET /api/work-orders/
+- ثبت دستورکار جدید: POST /api/work-orders/
+- مشاهده جزئیات یک دستورکار و تاریخچه تأییدها: GET /api/work-orders/{id}/
+- ویرایش دستورکار: PUT/PATCH /api/work-orders/{id}/
+- ثبت تأییدیه واحد تولید: POST /api/work-orders/{id}/approve-production/
+- ثبت تأییدیه واحد کنترل کیفیت: POST /api/work-orders/{id}/approve-qc/
 - لیست کارگاه‌ها: GET /api/workshops/
 - مشاهده گزارش تاریخچه تأییدها: GET /api/approval-logs/
 
